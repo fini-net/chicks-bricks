@@ -71,3 +71,102 @@ disttest:
     rm -f Lego-Tools-*.tar.gz
     make dist
     make disttest
+
+# Turn a Brickset collection export into a private gist listing which
+# sets live in which storage box.  The box comes from each set's
+# UserNotes ("in Sets 04", "In Big Sets 06." - case and trailing period
+# don't matter).  Every run makes a new gist; the URL is printed at the end.
+# make a private gist of which sets are in which storage box
+[group('Collection')]
+storage_boxes csv="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    csv="${1:-$HOME/Downloads/Brickset-list.csv}"
+    if [[ ! -r "$csv" ]]; then
+        echo "{{RED}}can't read $csv - export your collection from Brickset first{{NORMAL}}" >&2
+        exit 1
+    fi
+    tmpdir=$(mktemp -d)
+    trap 'rm -rf "$tmpdir"' EXIT
+    md="$tmpdir/lego-storage-boxes.md"
+    just _storage_boxes_md "$csv" > "$md"
+    echo "{{BLUE}}$(grep -c '^## ' "$md") sections written, creating private gist...{{NORMAL}}"
+    gh gist create --desc "LEGO sets by storage box ($(date +%Y-%m-%d))" "$md"
+
+# render the storage-box markdown for `storage_boxes` (stdout)
+[private]
+_storage_boxes_md csv:
+    #!/usr/bin/env perl
+    use strict;
+    use warnings;
+    use lib 'lib';
+    use Lego::PartsList;
+
+    my $csv = $ARGV[0];
+    open my $fh, '<:encoding(UTF-8)', $csv or die "$csv: $!\n";
+    binmode STDOUT, ':encoding(UTF-8)';
+
+    # Brickset quotes every field and UserNotes can hold newlines, so
+    # glue physical lines together until the quotes balance.
+    my @records;
+    my $buf = q{};
+    while ( my $line = <$fh> ) {
+        $line =~ s/\r?\n\z//;
+        $buf = length $buf ? "$buf\n$line" : $line;
+        next if ( $buf =~ tr/"// ) % 2;
+        push @records, [ Lego::PartsList->parse_csv($buf) ];
+        $buf = q{};
+    }
+    close $fh;
+    die "$csv: unterminated quoted field at end of file\n" if length $buf;
+
+    my @header = @{ shift @records };
+    my %col;
+    @col{@header} = 0 .. $#header;
+    for my $need (qw(Number Variant SetName Theme YearFrom Pieces QtyOwned UserNotes)) {
+        die "$csv: no $need column - is this a Brickset export?\n"
+            unless exists $col{$need};
+    }
+
+    my ( %box, @loose );
+    for my $r (@records) {
+        my %s = map { $_ => $r->[ $col{$_} ] // q{} } keys %col;
+        next unless $s{QtyOwned} =~ /\A[1-9]/;
+        if ( $s{UserNotes} =~ /\bin\s+((?:big\s+)?sets)\s+(\d+)/i ) {
+            my $kind = lc $1 eq 'sets' ? 'Sets' : 'Big Sets';
+            push @{ $box{ sprintf '%s %02d', $kind, $2 } }, \%s;
+        }
+        else { push @loose, \%s }
+    }
+
+    # "Big Sets" boxes first, then "Sets", each in number order.
+    my @boxes = sort {
+        ( $a =~ /^Big/ ? 0 : 1 ) <=> ( $b =~ /^Big/ ? 0 : 1 ) || $a cmp $b
+    } keys %box;
+
+    my $cell = sub { ( my $t = shift ) =~ s/\|/\\|/g; $t =~ s/\A\s+|\s+\z//g; $t };
+    my $boxed = 0;
+    $boxed += @{ $box{$_} } for @boxes;
+    printf "# LEGO sets by storage box\n\n%d sets in %d boxes; %d owned sets have no box noted.\n\n",
+        $boxed, scalar @boxes, scalar @loose;
+    print "Boxes: ", join( ', ', map { ( my $anchor = lc $_ ) =~ s/ /-/g; "[$_](#$anchor)" } @boxes ), "\n";
+
+    for my $name (@boxes) {
+        my @sets = sort { $a->{Theme} cmp $b->{Theme} || $a->{Number} cmp $b->{Number} } @{ $box{$name} };
+        printf "\n## %s\n\n%d sets\n\n", $name, scalar @sets;
+        print "| Set | Name | Theme | Year | Pieces | Qty |\n";
+        print "| --- | --- | --- | ---: | ---: | ---: |\n";
+        printf "| %s-%s | %s | %s | %s | %s | %s |\n",
+            $_->{Number}, $_->{Variant}, $cell->( $_->{SetName} ), $cell->( $_->{Theme} ),
+            $_->{YearFrom}, $_->{Pieces}, $_->{QtyOwned}
+            for @sets;
+    }
+
+    if (@loose) {
+        printf "\n## Not in a box\n\n<details><summary>%d sets</summary>\n\n", scalar @loose;
+        print "| Set | Name | Theme | Year |\n| --- | --- | --- | ---: |\n";
+        printf "| %s-%s | %s | %s | %s |\n",
+            $_->{Number}, $_->{Variant}, $cell->( $_->{SetName} ), $cell->( $_->{Theme} ), $_->{YearFrom}
+            for sort { $a->{Theme} cmp $b->{Theme} || $a->{Number} cmp $b->{Number} } @loose;
+        print "\n</details>\n";
+    }
