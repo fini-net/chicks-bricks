@@ -10,6 +10,12 @@
 # This file also gives prompt tooling like starship something to detect
 # the project as Perl by, since starship only scans the repo root.
 
+# This is a minimum, not a pin. We stay at 5.20 on purpose so the tools
+# run on whatever perl a system already has, without making anybody
+# install a new one. Raise it by hand, and only when the code needs
+# something newer. Renovate is told to leave it alone in
+# .github/renovate.json, since it would otherwise bump this to the latest
+# release (including the odd-numbered dev ones like 5.45).
 requires 'perl', '5.020';
 
 recommends 'IO::Socket::SSL';
