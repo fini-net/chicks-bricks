@@ -37,6 +37,12 @@
     {
       "matchDepNames": ["rhysd/actionlint", "pyflakes"],
       "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "The perl version in cpanfile is a minimum, not a pin, so newer releases are no reason to raise it. See the comment in cpanfile.",
+      "matchManagers": ["cpanfile"],
+      "matchDepNames": ["perl"],
+      "enabled": false
     }
   ],
   "prConcurrentLimit": 3,
