@@ -10,7 +10,7 @@
 # This file also gives prompt tooling like starship something to detect
 # the project as Perl by, since starship only scans the repo root.
 
-requires 'perl', '5.020';
+requires 'perl', '5.45.5';
 
 recommends 'IO::Socket::SSL';
 recommends 'Net::SSLeay';
